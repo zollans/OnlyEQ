@@ -507,6 +507,21 @@ private struct DraggableBandNode: View {
     @State private var lastModelUpdate: CFTimeInterval = 0
     @State private var modelUpdateInterval: TimeInterval = 1.0 / 60.0
 
+    /// Where the node and its values were when the pointer went down.
+    private struct DragStart {
+        var center: CGPoint
+        var frequency: Double
+        var gain: Double
+    }
+    @State private var dragStart: DragStart?
+    /// Each axis follows the pointer only once it has moved along it, so a
+    /// click just selects, and a horizontal drag never touches the gain (and
+    /// vice versa). Before this, a click rewrote the band from the cursor
+    /// position, snapping off-screen gains such as a -18 dB cut to ±12 dB.
+    @State private var movedX = false
+    @State private var movedY = false
+    private static let moveThreshold: CGFloat = 3
+
     private let minF = 20.0, maxF = 20000.0
 
     var body: some View {
@@ -536,7 +551,14 @@ private struct DraggableBandNode: View {
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { value in
                     if selectedBandID != band.id { selectedBandID = band.id }
-                    let update = mapped(value.location)
+                    let start = dragStart ?? DragStart(
+                        center: CGPoint(x: x(forFrequency: band.frequency), y: y(forDB: band.gain)),
+                        frequency: band.frequency, gain: band.gain)
+                    if dragStart == nil { dragStart = start }
+                    let moved = movement(value.translation)
+                    guard moved.x || moved.y else { return }
+
+                    let update = mapped(value.translation, from: start, moved: moved)
                     dragPosition = update.position
 
                     let now = CACurrentMediaTime()
@@ -549,12 +571,29 @@ private struct DraggableBandNode: View {
                     }
                 }
                 .onEnded { value in
-                    let update = mapped(value.location)
+                    defer {
+                        dragStart = nil
+                        movedX = false
+                        movedY = false
+                        dragPosition = nil
+                        lastModelUpdate = 0
+                    }
+                    let moved = movement(value.translation)
+                    guard let start = dragStart, moved.x || moved.y else { return }
+                    let update = mapped(value.translation, from: start, moved: moved)
                     onChange?(band.id, update.frequency, update.gain)
-                    dragPosition = nil
-                    lastModelUpdate = 0
                     onEnded?()
                 })
+    }
+
+    /// Latches each axis once the pointer has moved far enough along it.
+    /// Returns the result directly rather than reading the state back.
+    private func movement(_ translation: CGSize) -> (x: Bool, y: Bool) {
+        let x = movedX || abs(translation.width) >= Self.moveThreshold
+        let y = movedY || abs(translation.height) >= Self.moveThreshold
+        if x != movedX { movedX = x }
+        if y != movedY { movedY = y }
+        return (x, y)
     }
 
     private func x(forFrequency frequency: Double) -> CGFloat {
@@ -565,13 +604,24 @@ private struct DraggableBandNode: View {
         CGFloat(0.5 - min(max(db, -rangeDB), rangeDB) / (rangeDB * 2)) * size.height
     }
 
-    private func mapped(_ location: CGPoint) -> (position: CGPoint, frequency: Double, gain: Double) {
-        let px = min(max(location.x, 0), size.width)
-        let py = min(max(location.y, 0), size.height)
-        let frequency = pow(10, log10(minF) + Double(px / size.width) * (log10(maxF) - log10(minF)))
-        let rawGain = (0.5 - Double(py / size.height)) * rangeDB * 2
-        let gain = (min(max(rawGain, -rangeDB), rangeDB) * 10).rounded() / 10
-        return (CGPoint(x: px, y: py), frequency, gain)
+    /// Moves the node by the drag's translation from where it started, so it
+    /// keeps the offset at which it was grabbed instead of jumping to the
+    /// cursor. An axis the pointer hasn't moved along keeps its exact value.
+    private func mapped(_ translation: CGSize, from start: DragStart,
+                        moved: (x: Bool, y: Bool)) -> (position: CGPoint, frequency: Double, gain: Double) {
+        var position = start.center
+        var frequency = start.frequency
+        var gain = start.gain
+        if moved.x {
+            position.x = min(max(start.center.x + translation.width, 0), size.width)
+            frequency = pow(10, log10(minF) + Double(position.x / size.width) * (log10(maxF) - log10(minF)))
+        }
+        if moved.y {
+            position.y = min(max(start.center.y + translation.height, 0), size.height)
+            let rawGain = (0.5 - Double(position.y / size.height)) * rangeDB * 2
+            gain = (min(max(rawGain, -rangeDB), rangeDB) * 10).rounded() / 10
+        }
+        return (position, frequency, gain)
     }
 }
 

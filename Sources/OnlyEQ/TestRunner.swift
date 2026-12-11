@@ -152,6 +152,35 @@ enum TestRunner {
         expect(r.preset.bands[1].type == .lowPass && near(r.preset.bands[1].q, 0.707), "LPQ line keeps Q")
         expect(r.warnings.contains { $0.contains("all-pass") }, "all-pass filter is reported as skipped")
 
+        // Equalizer APO ignores lines starting with "#", and the filter number
+        // is optional (its docs write `Filter: ON PK …`).
+        r = try PresetImporter.importText("""
+            # Preamp: -20 dB
+            Preamp: -3 dB
+            # Filter 1: ON PK Fc 1000 Hz Gain 10 dB Q 1
+            Filter: ON PK Fc 50 Hz Gain -3.0 dB Q 2.50
+              # GraphicEQ: 20 5; 20000 5
+            """)
+        expect(r.detectedFormat == "AutoEq / Equalizer APO parametric", "a commented GraphicEQ line does not take over")
+        expect(r.preset.bands.count == 1 && near(r.preset.bands[0].frequency, 50), "commented filter lines are ignored")
+        expect(near(r.preset.bands[0].gain, -3) && near(r.preset.bands[0].q, 2.5), "unnumbered Filter: line imports")
+        expect(r.preset.preampDB == -3, "commented preamp lines are ignored")
+
+        r = try PresetImporter.importText("""
+            Preamp: -3 dB
+            Preamp: -2 dB
+            Filter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1
+            """)
+        expect(r.preset.preampDB == -5, "global preamp lines add up, as in Equalizer APO")
+
+        let apoText = "Preamp: -2 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 1 dB Q 1\r\n"
+        r = try PresetImporter.importData(Data([0xFF, 0xFE]) + apoText.data(using: .utf16LittleEndian)!)
+        expect(r.preset.bands.count == 1 && r.preset.preampDB == -2, "UTF-16 LE text with a BOM imports")
+        r = try PresetImporter.importData(Data([0xFE, 0xFF]) + apoText.data(using: .utf16BigEndian)!)
+        expect(r.preset.bands.count == 1 && r.preset.preampDB == -2, "UTF-16 BE text with a BOM imports")
+        r = try PresetImporter.importData(Data([0xEF, 0xBB, 0xBF]) + Data("# Comment\n\(apoText)".utf8))
+        expect(r.preset.bands.count == 1 && r.preset.preampDB == -2, "UTF-8 text with a BOM imports")
+
         do {
             _ = try PresetImporter.importText("hello world, no EQ here")
             expect(false, "unrecognized input throws")
@@ -315,6 +344,18 @@ enum TestRunner {
             let stored = corrupt.save(replacement)
             expect(stored.id == edited.id && stored.bands == replacement.bands, "saving under an existing name returns the stored id")
             expect(corrupt.customPresets.count == 1, "saving under an existing name replaces, not appends")
+
+            // Toggling auto-apply keeps the stored preset reference, even one
+            // no saved preset has (applied from Import but never saved).
+            let unsaved = EQPreset(name: "Applied, Not Saved", bands: [])
+            store.setProfile(deviceUID: "uid-c", deviceName: "Phones", preset: unsaved, autoApply: true)
+            store.setAutoApply(false, deviceUID: "uid-c", deviceName: "Phones")
+            let toggled = store.deviceProfiles["uid-c"]
+            expect(toggled?.presetID == unsaved.id && toggled?.presetName == unsaved.name && toggled?.autoApply == false,
+                   "toggling auto-apply keeps the device's preset")
+            store.setAutoApply(true, deviceUID: "uid-d", deviceName: "Speakers")
+            expect(store.deviceProfiles["uid-d"] == DeviceProfile(deviceUID: "uid-d", deviceName: "Speakers", autoApply: true),
+                   "toggling auto-apply without a profile creates one with no preset")
         }
     }
 
@@ -777,9 +818,11 @@ enum TestRunner {
             let savedPreset = state.preset
             let savedAuto = state.autoPreampEnabled
             let savedVolume = state.userVolumePercent
+            let savedBoost = state.maxBoostPercent
             defer {
                 state.preset = savedPreset
                 state.autoPreampEnabled = savedAuto
+                state.maxBoostPercent = savedBoost
                 state.userVolumePercent = savedVolume
             }
 
@@ -792,6 +835,13 @@ enum TestRunner {
             state.endVolumeAdjustment()
             expect(volumePublishes == 1, "finished volume adjustment publishes once")
             withExtendedLifetime(volumeSubscription) {}
+
+            state.maxBoostPercent = 200
+            state.userVolumePercent = 180
+            state.maxBoostPercent = 100
+            expect(state.userVolumePercent == 100, "lowering the boost range caps the current volume")
+            state.maxBoostPercent = 200
+            expect(state.userVolumePercent == 100, "raising the boost range leaves the volume alone")
 
             state.autoPreampEnabled = true
             state.preset = EQPreset(name: "Auto A", bands: [EQBand(type: .peak, frequency: 1000, gain: 5, q: 1.41)])

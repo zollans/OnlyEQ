@@ -110,13 +110,16 @@ final class OnlineDatabase: ObservableObject {
 
     func load(source: OnlineEntry.Source) async {
         error = nil
+        // Only the most recent load publishes: an older one that finishes
+        // (or is cancelled) after a source switch must not overwrite it. A
+        // cache hit counts as a load too, or a fetch of the source the user
+        // just left would still land afterwards.
+        loadGeneration += 1
         if let cached = cache[source] {
+            isLoading = false
             entries = cached
             return
         }
-        // Only the most recent load publishes: an older one that finishes
-        // (or is cancelled) after a source switch must not overwrite it.
-        loadGeneration += 1
         let generation = loadGeneration
         isLoading = true
         do {
