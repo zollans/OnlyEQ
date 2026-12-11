@@ -161,8 +161,7 @@ struct DeviceSettings: View {
             Toggle("", isOn: Binding(
                 get: { profile?.autoApply ?? false },
                 set: { enabled in
-                    state.store.setProfile(deviceUID: device.uid, deviceName: device.name,
-                                           preset: state.store.preset(withID: profile?.presetID), autoApply: enabled)
+                    state.store.setAutoApply(enabled, deviceUID: device.uid, deviceName: device.name)
                 }
             ))
             .toggleStyle(.switch)

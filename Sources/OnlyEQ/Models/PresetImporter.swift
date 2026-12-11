@@ -40,14 +40,22 @@ enum PresetImporter {
         if let json = try? JSONSerialization.jsonObject(with: data) {
             return try importJSON(json)
         }
-        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+        // Windows editors save "Unicode" text as UTF-16 with a byte-order mark.
+        // Check for it first: the Latin-1 fallback accepts any bytes and would
+        // turn UTF-16 into NUL-laced text that no parser recognizes.
+        let isUTF16 = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+        let decoded = isUTF16
+            ? String(data: data, encoding: .utf16)
+            : String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+        guard let text = decoded else {
             throw ImportError.unrecognized
         }
         return try importText(text)
     }
 
     static func importText(_ raw: String) throws -> ImportResult {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // U+FEFF is a UTF-8 byte-order mark, which is not whitespace.
+        let text = raw.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
         guard !text.isEmpty else { throw ImportError.empty }
 
         if let data = text.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) {
@@ -66,7 +74,8 @@ enum PresetImporter {
 
     private static let filterLineRegex = try! NSRegularExpression(
         // Gain is optional: APO/REW/AutoEq write LP, HP, BP, NO and AP lines without it.
-        pattern: #"Filter\s*\d+[:\s]\s*(ON|OFF)?\s*([A-Z]+(?:\s+(?:6|12)\s*dB)?)\s+Fc\s+([\d.,]+)\s*k?Hz(?:\s+Gain\s+(-?[\d.,]+)\s*dB)?(?:\s+(Q|BW\s+Oct)\s+([\d.,]+))?"#,
+        // So is the filter number: APO ignores it, and its docs write `Filter: ON PK …`.
+        pattern: #"Filter\s*\d*\s*[:\s]\s*(ON|OFF)?\s*([A-Z]+(?:\s+(?:6|12)\s*dB)?)\s+Fc\s+([\d.,]+)\s*k?Hz(?:\s+Gain\s+(-?[\d.,]+)\s*dB)?(?:\s+(Q|BW\s+Oct)\s+([\d.,]+))?"#,
         options: [.caseInsensitive]
     )
     private static let preampRegex = try! NSRegularExpression(
@@ -103,6 +112,10 @@ enum PresetImporter {
         let isREW = text.contains("Room EQ") || text.contains("Filter Settings file")
 
         for line in text.components(separatedBy: .newlines) {
+            // Equalizer APO ignores lines starting with "#". The filter and
+            // preamp patterns are not anchored, so skip them here or a
+            // commented-out filter would be imported as a live band.
+            if isComment(line) { continue }
             let ns = line as NSString
             if let m = channelRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) {
                 if !sawChannelLine { channelPreamp = (preamp, preamp) }
@@ -116,7 +129,8 @@ enum PresetImporter {
                     if channel?.applies(toChannel: 0) == true { channelPreamp.left += value }
                     if channel?.applies(toChannel: 1) == true { channelPreamp.right += value }
                 } else {
-                    preamp = value
+                    // APO adds up every Preamp line, before Channel: lines too.
+                    preamp += value
                 }
                 continue
             }
@@ -189,7 +203,10 @@ enum PresetImporter {
     // MARK: - GraphicEQ (Wavelet / AutoEq GraphicEQ / JamesDSP)
 
     static func parseGraphicEQ(_ text: String) throws -> ImportResult {
-        guard let line = text.components(separatedBy: .newlines).first(where: { $0.contains("GraphicEQ:") }) else {
+        // A commented-out GraphicEQ line must not win over the file's real filters.
+        guard let line = text.components(separatedBy: .newlines).first(where: {
+            !isComment($0) && $0.contains("GraphicEQ:")
+        }) else {
             throw ImportError.unrecognized
         }
         let payload = line.replacingOccurrences(of: "GraphicEQ:", with: "")
@@ -387,6 +404,11 @@ enum PresetImporter {
     }
 
     // MARK: - Helpers
+
+    /// Equalizer APO comment: the first non-blank character is "#".
+    private static func isComment(_ line: String) -> Bool {
+        line.drop(while: { $0 == " " || $0 == "\t" }).hasPrefix("#")
+    }
 
     private static func parseNumber(_ s: String) -> Double? {
         Double(s.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))

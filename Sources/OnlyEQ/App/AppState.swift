@@ -59,7 +59,14 @@ final class AppState: ObservableObject {
     /// guard: an observed value simply has no route back to a device write.
     @Published private(set) var volumePercent: Double = 100 { didSet { applySoftwareGain() } }
     @Published var maxBoostPercent: Double = UserDefaults.standard.object(forKey: "maxBoost") as? Double ?? 200 {
-        didSet { UserDefaults.standard.set(maxBoostPercent, forKey: "maxBoost") }
+        didSet {
+            UserDefaults.standard.set(maxBoostPercent, forKey: "maxBoost")
+            // A smaller range also caps the level in use; otherwise the old
+            // boost keeps playing while the slider can't show it. The range is
+            // never below 100 %, and above 100 % the hardware is already at
+            // full scale, so only the software gain changes.
+            if volumePercent > maxBoostPercent { volumePercent = maxBoostPercent }
+        }
     }
 
     @Published private(set) var devices: [AudioOutputDevice] = []
