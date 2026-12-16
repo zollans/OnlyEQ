@@ -12,15 +12,21 @@ SPARKLE_FRAMEWORK="$SPARKLE_ROOT/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.
 
 if [ "$CONFIG" = "release" ]; then
     # CLT has no xcbuild, so multi-arch needs per-triple builds + lipo.
-    swift build -c release --triple arm64-apple-macosx14.4
-    swift build -c release --triple x86_64-apple-macosx14.4
+    # Ask SwiftPM where each build landed instead of hardcoding .build/<triple>:
+    # the Swift Build backend (the default build system in newer toolchains)
+    # puts every triple in the same .build/out/Products/Release, so copy each
+    # slice out before the next triple's build replaces it.
     mkdir -p build
-    lipo -create \
-        .build/arm64-apple-macosx/release/OnlyEQ \
-        .build/x86_64-apple-macosx/release/OnlyEQ \
-        -output build/OnlyEQ-universal
+    for ARCH in arm64 x86_64; do
+        TRIPLE="$ARCH-apple-macosx14.4"
+        swift build -c release --triple "$TRIPLE"
+        BIN_DIR="$(swift build -c release --triple "$TRIPLE" --show-bin-path)"
+        cp "$BIN_DIR/OnlyEQ" "build/OnlyEQ-$ARCH"
+    done
+    lipo -create build/OnlyEQ-arm64 build/OnlyEQ-x86_64 -output build/OnlyEQ-universal
     BIN="build/OnlyEQ-universal"
-    RESOURCE_BUNDLE=".build/arm64-apple-macosx/release/OnlyEQ_OnlyEQ.bundle"
+    # Resources are architecture-independent.
+    RESOURCE_BUNDLE="$BIN_DIR/OnlyEQ_OnlyEQ.bundle"
 else
     swift build -c "$CONFIG"
     BIN="$(swift build -c "$CONFIG" --show-bin-path)/OnlyEQ"
