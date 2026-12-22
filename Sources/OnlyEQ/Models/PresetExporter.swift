@@ -3,7 +3,7 @@ import Foundation
 /// Serializes a preset as Equalizer APO / AutoEq text (Gain and Q on every line
 /// so `PresetImporter` can re-import it; Fc rounded to 2 decimals, others to 4;
 /// `OFF … 0 dB` lines re-import as padding; left/right-only bands get APO
-/// `Channel:` lines) or as OnlyEQ JSON with a fresh id.
+/// `Channel:` lines), as a GraphicEQ curve, or as OnlyEQ JSON with a fresh id.
 enum PresetExporter {
 
     private static let formatter: NumberFormatter = {
@@ -31,11 +31,30 @@ enum PresetExporter {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// GraphicEQ text as AutoEq writes it: the whole response, preamp included,
+    /// at the same 127 frequencies. It has no left/right form that Wavelet
+    /// reads, so callers must not offer it for channel-split presets.
+    static func graphicEQText(_ preset: EQPreset) -> String {
+        var frequencies: [Double] = []
+        var f = 20.0
+        while f <= 20000 {
+            if frequencies.last != f.rounded(.down) { frequencies.append(f.rounded(.down)) }
+            f *= 1.0563
+        }
+        let gains = EQResponse.curve(bands: preset.bands, preampDB: preset.preampDB, frequencies: frequencies)
+        let points = zip(frequencies, gains).map { frequency, gain in
+            // Adding 0 turns a rounded -0.0 into 0.0.
+            "\(Int(frequency)) \(format((gain * 10).rounded() / 10 + 0, minimumFractionDigits: 1, maximumFractionDigits: 1))"
+        }
+        return "GraphicEQ: " + points.joined(separator: "; ") + "\n"
+    }
+
     static func json(_ preset: EQPreset) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         var copy = preset
         copy.id = UUID()
+        copy.modifiedAt = nil
         return try encoder.encode(copy)
     }
 

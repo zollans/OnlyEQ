@@ -211,7 +211,7 @@ struct DeviceSettings: View {
                                            autoApply: profile?.autoApply ?? true)
                 }
                 Divider()
-                ForEach(state.store.allPresets) { preset in
+                ForEach(state.sortedPresets) { preset in
                     Button(preset.name) {
                         state.store.setProfile(deviceUID: device.uid, deviceName: device.name, preset: preset,
                                                autoApply: profile?.autoApply ?? true)

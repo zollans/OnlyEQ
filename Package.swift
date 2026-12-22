@@ -16,7 +16,13 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/OnlyEQ",
-            resources: [.copy("Fixtures")]
+            resources: [.copy("Fixtures")],
+            // The Swift Build backend (default in newer toolchains) puts
+            // Sparkle.framework next to the binary but adds no rpath for it,
+            // so `swift run` would fail to launch.
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path"], .when(configuration: .debug)),
+            ]
         ),
     ]
 )

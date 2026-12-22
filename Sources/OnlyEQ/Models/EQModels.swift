@@ -109,6 +109,9 @@ struct EQPreset: Identifiable, Codable, Equatable {
     var bands: [EQBand] = []
     /// Where the preset came from, e.g. "AutoEq parametric", "peqdb", "Imported file".
     var source: String?
+    /// When the preset was last saved. nil for built-ins, unsaved edits of
+    /// them, and presets saved before 1.4.0.
+    var modifiedAt: Date?
 
     // Built-ins carry fixed IDs so device profiles that reference them keep
     // resolving across launches (a fresh UUID() per launch would break them).
@@ -136,6 +139,38 @@ struct EQPreset: Identifiable, Codable, Equatable {
 
     /// True when any band filters only the left or only the right channel.
     var isChannelSplit: Bool { bands.contains { $0.channel != .both } }
+}
+
+/// Order of the user's own presets in menus. Built-ins always come first.
+enum PresetSortOrder: String, CaseIterable, Identifiable {
+    case dateAdded, name, dateModified
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .dateAdded: "Date Added"
+        case .name: "Name"
+        case .dateModified: "Last Modified"
+        }
+    }
+
+    /// `presets` must be in the order they were added, as the store keeps them.
+    func sorted(_ presets: [EQPreset]) -> [EQPreset] {
+        switch self {
+        case .dateAdded:
+            return presets
+        case .name:
+            return presets.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .dateModified:
+            // Newest first. Presets with no date go last, most recently added
+            // first, which is the closest thing to an edit date they have.
+            return presets.enumerated().sorted { a, b in
+                let (dateA, dateB) = (a.element.modifiedAt ?? .distantPast, b.element.modifiedAt ?? .distantPast)
+                return dateA != dateB ? dateA > dateB : a.offset > b.offset
+            }.map(\.element)
+        }
+    }
 }
 
 /// Preset + volume remembered per output device.

@@ -204,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Preset submenu.
         let presetItem = NSMenuItem(title: "Preset", action: nil, keyEquivalent: "")
         let presetMenu = NSMenu()
-        for preset in state.store.allPresets {
+        for preset in state.sortedPresets {
             let item = NSMenuItem(title: preset.name, action: #selector(selectPreset(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = preset.id
