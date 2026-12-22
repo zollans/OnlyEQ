@@ -29,6 +29,8 @@ enum TestRunner {
             try importerTests()
             try exporterTests()
             try channelTests()
+            try graphicEQExportTests()
+            presetSortTests()
             textEditingShortcutTests()
             dspTests()
             watchdogTests()
@@ -312,6 +314,41 @@ enum TestRunner {
                "exporter Fc avoids APO thousands rule")
     }
 
+    private static func graphicEQExportTests() throws {
+        let preset = EQPreset(name: "Graphic", preampDB: -4, bands: [
+            EQBand(type: .lowShelf, frequency: 105, gain: 4, q: 0.71),
+            EQBand(type: .peak, frequency: 2000, gain: -3, q: 1.41),
+            EQBand(type: .peak, frequency: 500, gain: 9, q: 1.41, isEnabled: false),
+        ])
+        let text = PresetExporter.graphicEQText(preset)
+        let points = text.replacingOccurrences(of: "GraphicEQ: ", with: "").trimmingCharacters(in: .newlines)
+            .components(separatedBy: "; ").map { $0.split(separator: " ").compactMap { Double($0) } }
+        expect(text.hasPrefix("GraphicEQ: 20 ") && points.count == 127 && points.allSatisfy { $0.count == 2 }
+               && points.last?[0] == 19871, "GraphicEQ export uses AutoEq's 127 frequencies")
+        expect(zip(points, points.dropFirst()).allSatisfy { $0[0] < $1[0] }, "GraphicEQ export frequencies ascend")
+        let expected = EQResponse.curve(bands: preset.bands, preampDB: -4, frequencies: points.map { $0[0] })
+        expect(zip(points, expected).allSatisfy { near($0[1], $1, 0.0501) },
+               "GraphicEQ export bakes in the preamp and skips disabled bands")
+        let back = try PresetImporter.importText(text)
+        expect(back.detectedFormat == "GraphicEQ (Wavelet)", "exported GraphicEQ text imports as GraphicEQ")
+        expect(PresetExporter.graphicEQText(EQPreset(name: "Tiny", bands: [EQBand(gain: -0.01)])).contains("-0.0") == false,
+               "GraphicEQ export never writes -0.0")
+    }
+
+    private static func presetSortTests() {
+        func preset(_ name: String, _ modified: TimeInterval?) -> EQPreset {
+            EQPreset(name: name, modifiedAt: modified.map(Date.init(timeIntervalSince1970:)))
+        }
+        let presets = [preset("hd 650", 100), preset("Preset 10", nil), preset("Arya", 300),
+                       preset("Preset 2", nil), preset("Étymotic", 200)]
+        func names(_ order: PresetSortOrder) -> [String] { order.sorted(presets).map(\.name) }
+        expect(names(.dateAdded) == presets.map(\.name), "date added keeps the stored order")
+        expect(names(.name) == ["Arya", "Étymotic", "hd 650", "Preset 2", "Preset 10"],
+               "name sort ignores case and accents and orders numbers naturally")
+        expect(names(.dateModified) == ["Arya", "Étymotic", "hd 650", "Preset 2", "Preset 10"],
+               "last modified is newest first, then undated presets newest-added first")
+    }
+
     private static func storeTests() {
         // `--test` runs on the main thread (see main.swift), so touching the
         // MainActor-isolated PresetStore directly is safe.
@@ -335,14 +372,16 @@ enum TestRunner {
             let presetsURL = dir.appendingPathComponent("presets.json")
             try? "{not json".data(using: .utf8)!.write(to: presetsURL)
             let corrupt = PresetStore(directory: dir)
-            corrupt.save(edited)
+            let saved = corrupt.save(edited)
             let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
             expect(files.contains { $0.hasPrefix("presets.json.corrupt-") }, "undecodable presets.json is moved aside")
-            expect(corrupt.customPresets == [edited], "store recovers to a fresh presets.json")
+            expect(saved.bands == edited.bands && PresetStore(directory: dir).customPresets == [saved], "store recovers to a fresh presets.json")
 
             let replacement = EQPreset(name: "Working", preampDB: 0, bands: [EQBand(type: .peak, frequency: 500, gain: 2, q: 1)])
             let stored = corrupt.save(replacement)
             expect(stored.id == edited.id && stored.bands == replacement.bands, "saving under an existing name returns the stored id")
+            expect(stored.modifiedAt != nil && corrupt.customPresets.first { $0.id == stored.id } == stored,
+                   "saving stamps the modified date on the stored preset")
             expect(corrupt.customPresets.count == 1, "saving under an existing name replaces, not appends")
 
             // Toggling auto-apply keeps the stored preset reference, even one

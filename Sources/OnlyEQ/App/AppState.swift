@@ -91,6 +91,16 @@ final class AppState: ObservableObject {
         didSet { UserDefaults.standard.set(autoSuggestHeadphoneProfiles, forKey: "autoSuggestHeadphoneProfiles") }
     }
 
+    @Published var presetSortOrder = PresetSortOrder(rawValue: UserDefaults.standard.string(forKey: "presetSortOrder") ?? "") ?? .dateAdded {
+        didSet { UserDefaults.standard.set(presetSortOrder.rawValue, forKey: "presetSortOrder") }
+    }
+
+    /// The user's own presets in the chosen order.
+    var sortedCustomPresets: [EQPreset] { presetSortOrder.sorted(store.customPresets) }
+
+    /// Every preset as menus list them: built-ins, then the user's own.
+    var sortedPresets: [EQPreset] { EQPreset.builtIns + sortedCustomPresets }
+
     /// A/B comparison slots.
     @Published var abSlot: Int = 0
     private var abPresets: [EQPreset?] = [nil, nil]
@@ -650,6 +660,7 @@ final class AppState: ObservableObject {
         bufferFrames = 256
         autoSuggestHeadphoneProfiles = true
         idleReleaseEnabled = false
+        presetSortOrder = .dateAdded
         applyFlat()
         userVolumePercent = 100
     }

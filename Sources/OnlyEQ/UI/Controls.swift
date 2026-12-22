@@ -24,3 +24,29 @@ struct AccentSwitchStyle: ToggleStyle {
         }
     }
 }
+
+/// Contents of the preset menus in the popover and the editor: pick, sort and
+/// delete.
+struct PresetMenuItems: View {
+    @EnvironmentObject var state: AppState
+    /// Observed directly: saving or deleting a preset changes only the store.
+    @ObservedObject var store: PresetStore
+
+    var body: some View {
+        ForEach(state.sortedPresets) { preset in
+            Button(preset.name) { state.apply(preset) }
+        }
+        if !store.customPresets.isEmpty {
+            Divider()
+            Picker("Sort Presets By", selection: $state.presetSortOrder) {
+                ForEach(PresetSortOrder.allCases) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.menu)
+            Menu("Delete Preset") {
+                ForEach(state.sortedCustomPresets) { preset in
+                    Button(preset.name, role: .destructive) { store.delete(preset) }
+                }
+            }
+        }
+    }
+}
