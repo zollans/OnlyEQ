@@ -92,6 +92,17 @@ final class PresetStore: ObservableObject {
         persist()
     }
 
+    /// Changes only a device's auto-apply flag. The preset reference stays as
+    /// stored: it may resolve only by name (profiles from before built-ins had
+    /// stable IDs) or point at an applied preset that was never saved, and
+    /// rebuilding it from an ID lookup would drop it.
+    func setAutoApply(_ autoApply: Bool, deviceUID: String, deviceName: String) {
+        var profile = deviceProfiles[deviceUID] ?? DeviceProfile(deviceUID: deviceUID, deviceName: deviceName)
+        profile.autoApply = autoApply
+        deviceProfiles[deviceUID] = profile
+        persist()
+    }
+
     // MARK: - Persistence
 
     private func load() {
