@@ -909,6 +909,23 @@ enum TestRunner {
         expect(
             AppState.topologyAction(
                 isEnabled: true, engineIsRunning: false,
+                engineTargetID: 0, defaultDeviceID: 52, defaultDeviceIsReady: true,
+                isIdleReleased: true
+            ) == .none,
+            "idle-released engine is not rebuilt by its own teardown"
+        )
+        func canRelease(enabled: Bool = true, optedIn: Bool = true, hardwareVolume: Bool = true, volume: Double = 100) -> Bool {
+            AppState.canReleaseForIdle(isEnabled: enabled, idleReleaseEnabled: optedIn,
+                                       hasHardwareVolume: hardwareVolume, volumePercent: volume)
+        }
+        expect(canRelease() && canRelease(volume: 20), "idle release allowed when opted in and the device sets the level")
+        expect(!canRelease(optedIn: false), "idle release is opt-in")
+        expect(!canRelease(enabled: false), "idle release needs EQ on")
+        expect(!canRelease(hardwareVolume: false, volume: 20), "idle release keeps the engine when volume is software gain")
+        expect(!canRelease(volume: 101), "idle release keeps the engine while volume is boosted")
+        expect(
+            AppState.topologyAction(
+                isEnabled: true, engineIsRunning: false,
                 engineTargetID: 0, defaultDeviceID: 52, defaultDeviceIsReady: true
             ) == .rebuild,
             "restored output restarts a fail-safe stopped engine"
