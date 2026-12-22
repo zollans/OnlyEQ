@@ -3,24 +3,26 @@
     <channel>
         <title>OnlyEQ</title>
         <item>
-            <title>1.3.0</title>
-            <pubDate>Mon, 02 Nov 2026 19:45:49 +0800</pubDate>
+            <title>1.4.0</title>
+            <pubDate>Tue, 22 Dec 2026 13:57:50 -0800</pubDate>
             <link>https://github.com/zollans/OnlyEQ</link>
-            <sparkle:version>24</sparkle:version>
-            <sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>
+            <sparkle:version>25</sparkle:version>
+            <sparkle:shortVersionString>1.4.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.4</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# OnlyEQ 1.3.0
+            <description sparkle:format="markdown"><![CDATA[# OnlyEQ 1.4.0
 
-- Adds separate left and right EQ: switch any band to L or R only with the toggles on its card, and the curve splits to show each channel. Equalizer APO `Channel:` blocks in REW and AutoEq exports now import as-is.
-- Adds **Export…** next to Import: save the current preset as Equalizer APO / AutoEq text or OnlyEQ JSON. Thanks to @jayeshmann.
-- Smoother EQ curves, a highlighted shape for the selected band, and a band strip that fades at its edges instead of cutting off the last card.
-- Bypass no longer jumps playback to full volume on devices without hardware volume control.
-- Moves an unreadable preset file aside instead of overwriting it, so a damaged file can no longer wipe your presets.
-- Imports filter lines that have no Gain value (high-pass, low-pass and similar), which were silently dropped before.
-- Typing into a field shown as "1.5 kHz" now edits the exact value instead of reading it as 1.5 Hz.
-- Removes memory allocation from the audio thread, and fixes Reset Everything, the Show latency setting, apps excluded after launch, and Command shortcuts on non-Latin keyboard layouts. Thanks to @maltemoeser.
+- Sort your presets by name, last modified, or date added: open any preset menu and choose **Sort Presets By**.
+- Exports the current preset as a GraphicEQ curve for Wavelet and other graphic-EQ apps.
+- The limiter now catches sudden peaks. Short transients could get past it and clip. Thanks to @Fletcher-Alderton.
+- New setting: **Pause EQ when nothing is playing**, in Settings → Advanced. While EQ runs, macOS keeps the Mac from idle-sleeping; with this on, OnlyEQ lets go after 20 seconds without playback. Off by default, because the first moment of playback skips the EQ and can sound louder. Thanks to @isaacmateosv.
+- Clicking a band in the editor only selects it. Before, a click could change its frequency and gain.
+- Imports more Equalizer APO files: commented-out lines are ignored, filters without a number are read, several Preamp lines add up, and UTF-16 files open.
+- Switching a device's auto-apply setting no longer clears its preset, and lowering Boost Range also lowers a volume above the new limit.
+- Settings tabs slide smoothly instead of jumping.
+- The install script checks the download before replacing your installed copy.
+- Release builds work with newer Swift toolchains. Thanks to @boyuan-shao1.
 ]]></description>
-            <enclosure url="https://github.com/zollans/OnlyEQ/releases/download/v1.3.0/OnlyEQ.app.zip" length="2861288" type="application/octet-stream" sparkle:edSignature="CnNc44+EiQeIn0MOup5fBh5PanQ/HmtqeoR+N842/B/WXbIqw5TPgsOSXmWpMKkPh0EO10oNp87FLRfOq0pOCg=="/>
+            <enclosure url="https://github.com/zollans/OnlyEQ/releases/download/v1.4.0/OnlyEQ.app.zip" length="2955416" type="application/octet-stream" sparkle:edSignature="xifiQjZOGGMIkmw/1HGxSuvdpCt8fIc+uKkYAg4KRF6ZieGiXzdUKeMO0bvbc569+4pZvGjgR1axLpgYYK7lCg=="/>
         </item>
     </channel>
 </rss>
