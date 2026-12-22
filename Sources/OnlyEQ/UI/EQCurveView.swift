@@ -521,6 +521,10 @@ private struct DraggableBandNode: View {
     @State private var movedX = false
     @State private var movedY = false
     private static let moveThreshold: CGFloat = 3
+    /// Resets itself when the drag ends or is cancelled. A cancelled drag (the
+    /// window closes or loses the mouse) never calls `onEnded`, and would leave
+    /// its start point behind for the next one.
+    @GestureState private var isDragging = false
 
     private let minF = 20.0, maxF = 20000.0
 
@@ -549,6 +553,7 @@ private struct DraggableBandNode: View {
             .position(dragPosition ?? CGPoint(x: x(forFrequency: band.frequency),
                                               y: y(forDB: band.gain)))
             .gesture(DragGesture(minimumDistance: 0)
+                .updating($isDragging) { _, dragging, _ in dragging = true }
                 .onChanged { value in
                     if selectedBandID != band.id { selectedBandID = band.id }
                     let start = dragStart ?? DragStart(
@@ -571,19 +576,24 @@ private struct DraggableBandNode: View {
                     }
                 }
                 .onEnded { value in
-                    defer {
-                        dragStart = nil
-                        movedX = false
-                        movedY = false
-                        dragPosition = nil
-                        lastModelUpdate = 0
-                    }
+                    defer { resetDrag() }
                     let moved = movement(value.translation)
                     guard let start = dragStart, moved.x || moved.y else { return }
                     let update = mapped(value.translation, from: start, moved: moved)
                     onChange?(band.id, update.frequency, update.gain)
                     onEnded?()
                 })
+            .onChange(of: isDragging) { _, dragging in
+                if !dragging { resetDrag() }
+            }
+    }
+
+    private func resetDrag() {
+        dragStart = nil
+        movedX = false
+        movedY = false
+        dragPosition = nil
+        lastModelUpdate = 0
     }
 
     /// Latches each axis once the pointer has moved far enough along it.
