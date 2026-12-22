@@ -71,6 +71,7 @@ final class SettingsWindow: NSWindow, NSToolbarDelegate {
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let tabs = NSSegmentedControl(labels: SettingsPane.allCases.map(\.title), trackingMode: .selectOne,
                                       target: self, action: #selector(selectPane(_:)))
+        tabs.segmentDistribution = .fillEqually
         tabs.selectedSegment = selection.pane.rawValue
         let item = NSToolbarItem(itemIdentifier: itemIdentifier)
         item.label = "Settings"
