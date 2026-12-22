@@ -342,6 +342,11 @@ struct AdvancedSettings: View {
                 Text("Maximum volume boost allowed.")
             }
 
+            Toggle(isOn: $state.idleReleaseEnabled) {
+                Text("Pause EQ when nothing is playing")
+                Text("Lets your Mac sleep. The first moment of playback skips the EQ and can sound louder. EQ stays on for outputs without their own volume control and above 100% volume.")
+            }
+
             Section {
                 LabeledContent {
                     Button("Reset…", role: .destructive) { confirmReset = true }

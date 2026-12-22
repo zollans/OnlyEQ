@@ -66,7 +66,7 @@ A muted global process tap silences the original system output; the tap and the 
 
 This is the same approach the newer generation of Mac audio tools moved to after macOS 14.4, and it kills the classic virtual-driver failure modes: Bluetooth devices distorting until reconnect, sample-rate mismatches, apps escaping the EQ because they pin their output device, and the driver breaking on every macOS update.
 
-When no app has played anything for 20 seconds, OnlyEQ tears the tap and aggregate down so Core Audio can stop the output device: the audio server goes quiet and the Mac can idle-sleep again. The moment any app starts playing, the EQ comes back (the first fraction of a second plays unprocessed). `defaults write com.onlyeq.app idleReleaseSeconds -float N` changes the delay; `0` keeps the engine running all the time.
+While EQ runs, Core Audio keeps the output device awake, and that stops the Mac from idle-sleeping. **Pause EQ when nothing is playing** in Settings → Advanced (off by default) tears the tap and aggregate down after 20 seconds without playback and brings them back when an app starts playing. The first moment of that playback skips the EQ and its preamp, so it can sound louder. EQ stays on when OnlyEQ is what sets the level: on outputs with no volume control of their own, and above 100% volume.
 
 Trade-offs, honestly: the purple recording dot is always on while EQ runs, macOS below 14.4 isn't supported, and pro-audio apps doing their own low-level routing can misbehave with taps — that's what the exclude list is for.
 

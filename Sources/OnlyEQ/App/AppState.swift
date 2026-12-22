@@ -57,7 +57,9 @@ final class AppState: ObservableObject {
     /// to the hardware. Keeping the hardware write out of `didSet` makes a
     /// read→write feedback loop impossible by construction, not suppressed by a
     /// guard: an observed value simply has no route back to a device write.
-    @Published private(set) var volumePercent: Double = 100 { didSet { applySoftwareGain() } }
+    @Published private(set) var volumePercent: Double = 100 {
+        didSet { applySoftwareGain(); leaveIdleReleaseIfUnsafe() }
+    }
     @Published var maxBoostPercent: Double = UserDefaults.standard.object(forKey: "maxBoost") as? Double ?? 200 {
         didSet {
             UserDefaults.standard.set(maxBoostPercent, forKey: "maxBoost")
@@ -145,15 +147,22 @@ final class AppState: ObservableObject {
     /// across launches so an idle Mac never raises a false permission warning.
     private var audioAccessConfirmed = UserDefaults.standard.bool(forKey: "audioAccessConfirmed")
 
-    /// Idle release: after this many seconds with no (non-excluded) app playing,
-    /// the engine tears down its tap and aggregate so Core Audio can stop the
-    /// output device. Otherwise the device runs forever, keeping coreaudiod busy
-    /// and holding a PreventUserIdleSystemSleep assertion (no idle sleep on
-    /// battery). The engine comes back as soon as any app starts playing.
-    /// `defaults write com.onlyeq.app idleReleaseSeconds -float 0` disables it.
-    private var idleReleaseSeconds: Double {
-        UserDefaults.standard.object(forKey: "idleReleaseSeconds") as? Double ?? 20
+    /// Idle release: after 20 s with no (non-excluded) app playing, the engine
+    /// tears down its tap and aggregate so Core Audio can stop the output
+    /// device. Otherwise the device runs forever, keeping coreaudiod busy and
+    /// holding a PreventUserIdleSystemSleep assertion (no idle sleep). The
+    /// engine comes back as soon as any app starts playing.
+    ///
+    /// Off by default: until the engine is back, playback reaches the device
+    /// without the preamp, so it can start louder.
+    @Published var idleReleaseEnabled = UserDefaults.standard.bool(forKey: "idleRelease") {
+        didSet {
+            UserDefaults.standard.set(idleReleaseEnabled, forKey: "idleRelease")
+            lastPlaybackSeen = Date()
+            leaveIdleReleaseIfUnsafe()
+        }
     }
+    nonisolated static let idleReleaseDelay: TimeInterval = 20
     @Published private(set) var isIdleReleased = false
     private var idleCheckTimer: Timer?
     private var lastPlaybackSeen = Date()
@@ -185,7 +194,9 @@ final class AppState: ObservableObject {
         ) { [weak self] note in
             let bundleID = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
             Task { @MainActor in
-                guard let self, let bundleID, self.excludedBundleIDs.contains(bundleID) else { return }
+                // An idle-released engine resolves exclusions when it resumes.
+                guard let self, let bundleID, self.excludedBundleIDs.contains(bundleID),
+                      !self.isIdleReleased else { return }
                 self.rebuildEngine()
             }
         }
@@ -300,8 +311,37 @@ final class AppState: ObservableObject {
         idleCheckTimer?.tolerance = 1
     }
 
+    /// Whether the engine may go away while idle. It must stay when it is what
+    /// sets the level: without hardware volume, OnlyEQ's volume is software
+    /// gain, so the next sound would play at full scale until the engine is
+    /// back. Above 100 % the boost would drop out the same way.
+    nonisolated static func canReleaseForIdle(
+        isEnabled: Bool,
+        idleReleaseEnabled: Bool,
+        hasHardwareVolume: Bool,
+        volumePercent: Double
+    ) -> Bool {
+        isEnabled && idleReleaseEnabled && hasHardwareVolume && volumePercent <= 100
+    }
+
+    private var canReleaseForIdle: Bool {
+        Self.canReleaseForIdle(isEnabled: isEnabled, idleReleaseEnabled: idleReleaseEnabled,
+                               hasHardwareVolume: hasHardwareVolume, volumePercent: volumePercent)
+    }
+
+    /// Brings the engine back when the setting, the volume or the device
+    /// changes to one that needs it. With no usable output there is nothing to
+    /// start on; the next topology change checks again.
+    private func leaveIdleReleaseIfUnsafe() {
+        guard isIdleReleased, currentDevice != nil, !canReleaseForIdle else { return }
+        resumeFromIdle(reason: "the engine is needed for the current volume or settings")
+    }
+
     private func idleTick() {
-        guard isEnabled, idleReleaseSeconds > 0 else { return }
+        guard isIdleReleased || canReleaseForIdle else {
+            lastPlaybackSeen = Date()
+            return
+        }
         let playing = AudioDeviceManager.otherProcessIsPlayingOutput(ignoringBundleIDs: excludedBundleIDs)
         if isIdleReleased {
             // Fallback for starts the device listener cannot see, e.g. another
@@ -312,7 +352,7 @@ final class AppState: ObservableObject {
         guard engine.state == .running else { return }
         if playing {
             lastPlaybackSeen = Date()
-        } else if Date().timeIntervalSince(lastPlaybackSeen) >= idleReleaseSeconds {
+        } else if Date().timeIntervalSince(lastPlaybackSeen) >= Self.idleReleaseDelay {
             releaseForIdle()
         }
     }
@@ -321,7 +361,7 @@ final class AppState: ObservableObject {
         engine.stop()
         isIdleReleased = true
         installResumeListener()
-        Log.write("idle: released the output device after \(Int(idleReleaseSeconds)) s without playback")
+        Log.write("idle: released the output device after \(Int(Self.idleReleaseDelay)) s without playback")
     }
 
     private func resumeFromIdle(reason: String) {
@@ -338,14 +378,19 @@ final class AppState: ObservableObject {
     /// While released, any app that starts playing makes the output device run
     /// again; resume right then so the EQ is back within a fraction of a second.
     private func installResumeListener() {
+        let defaultID = AudioDeviceManager.defaultOutputDeviceID()
+        guard defaultID == nil || defaultID != resumeListener?.deviceID else { return }
         removeResumeListener()
-        guard let deviceID = AudioDeviceManager.defaultOutputDeviceID() else { return }
+        guard let deviceID = defaultID else { return }
         var address = Self.runningSomewhereAddress
         let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             Task { @MainActor in self?.deviceRunningChanged(deviceID) }
         }
         if AudioObjectAddPropertyListenerBlock(deviceID, &address, .main, block) == noErr {
             resumeListener = (deviceID, block)
+            // An app that started before the listener was in place fires no
+            // further change, so check once now.
+            deviceRunningChanged(deviceID)
         }
     }
 
@@ -467,6 +512,8 @@ final class AppState: ObservableObject {
         flushWorkingPresetPersistence()
         refreshDevices()
         let defaultDeviceID = AudioDeviceManager.defaultOutputDeviceID()
+        // The new default output may have no volume control of its own.
+        leaveIdleReleaseIfUnsafe()
 
         // A process tap with `.mutedWhenTapped` silences the original system
         // mix. If Core Audio temporarily publishes no usable default output,
@@ -602,6 +649,7 @@ final class AppState: ObservableObject {
         excludedBundleIDs = ["com.apple.garageband10", "us.zoom.xos"]
         bufferFrames = 256
         autoSuggestHeadphoneProfiles = true
+        idleReleaseEnabled = false
         applyFlat()
         userVolumePercent = 100
     }
