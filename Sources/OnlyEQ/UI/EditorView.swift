@@ -53,17 +53,7 @@ struct EditorView: View {
     private var toolbar: some View {
         HStack(spacing: 10) {
             Menu {
-                ForEach(state.store.allPresets) { preset in
-                    Button(preset.name) { state.apply(preset) }
-                }
-                if !state.store.customPresets.isEmpty {
-                    Divider()
-                    Menu("Delete Preset") {
-                        ForEach(state.store.customPresets) { preset in
-                            Button(preset.name, role: .destructive) { state.store.delete(preset) }
-                        }
-                    }
-                }
+                PresetMenuItems(store: state.store)
             } label: {
                 Text(state.preset.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
             }
@@ -104,6 +94,9 @@ struct EditorView: View {
 
             Menu {
                 Button("Equalizer APO / AutoEq text…") { exportPreset(.text) }
+                Button("GraphicEQ text (Wavelet)…") { exportPreset(.graphicEQ) }
+                    // One curve can't hold separate left and right bands.
+                    .disabled(state.preset.isChannelSplit)
                 Button("OnlyEQ preset JSON…") { exportPreset(.json) }
             } label: {
                 Label("Export…", systemImage: "square.and.arrow.up")
@@ -226,19 +219,30 @@ struct EditorView: View {
         .frame(height: 122)
     }
 
-    private enum ExportFormat { case text, json }
+    private enum ExportFormat {
+        case text, graphicEQ, json
+
+        var fileSuffix: String {
+            switch self {
+            case .text: ".txt"
+            case .graphicEQ: " GraphicEQ.txt"
+            case .json: ".json"
+            }
+        }
+    }
 
     private func exportPreset(_ format: ExportFormat) {
         var preset = state.preset
-        if format == .text { preset.preampDB = state.effectivePreampDB }
+        if format != .json { preset.preampDB = state.effectivePreampDB }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = format == .text ? [.plainText] : [.json]
-        panel.nameFieldStringValue = preset.name + (format == .text ? ".txt" : ".json")
+        panel.allowedContentTypes = format == .json ? [.json] : [.plainText]
+        panel.nameFieldStringValue = preset.name + format.fileSuffix
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             switch format {
             case .text: try PresetExporter.parametricText(preset).write(to: url, atomically: true, encoding: .utf8)
+            case .graphicEQ: try PresetExporter.graphicEQText(preset).write(to: url, atomically: true, encoding: .utf8)
             case .json: try PresetExporter.json(preset).write(to: url, options: .atomic)
             }
         } catch {

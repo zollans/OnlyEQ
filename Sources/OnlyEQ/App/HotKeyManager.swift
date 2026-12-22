@@ -110,7 +110,7 @@ final class HotKeyManager {
         case .cycleOutput:
             state.cycleOutputDevice()
         case .nextPreset:
-            let all = state.store.allPresets
+            let all = state.sortedPresets
             guard !all.isEmpty else { return }
             let idx = all.firstIndex { $0.id == state.preset.id } ?? -1
             state.apply(all[(idx + 1) % all.count])

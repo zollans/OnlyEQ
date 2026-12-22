@@ -41,18 +41,20 @@ final class PresetStore: ObservableObject {
     }
 
     /// Saves the preset and returns the stored value. Saving under an existing
-    /// name replaces that preset and keeps its id, so callers must use the
-    /// returned preset rather than the one they passed in.
+    /// name replaces that preset and keeps its id, and the save time is
+    /// stamped on it, so callers must use the returned preset rather than the
+    /// one they passed in.
     @discardableResult
     func save(_ preset: EQPreset) -> EQPreset {
         var stored = preset
+        stored.modifiedAt = Date()
         if let i = customPresets.firstIndex(where: { $0.id == preset.id }) {
-            customPresets[i] = preset
+            customPresets[i] = stored
         } else if let i = customPresets.firstIndex(where: { $0.name == preset.name }) {
             stored.id = customPresets[i].id
             customPresets[i] = stored
         } else {
-            customPresets.append(preset)
+            customPresets.append(stored)
         }
         persist()
         return stored

@@ -136,17 +136,7 @@ struct PopoverView: View {
                         .foregroundStyle(Color.accentColor)
                 }
                 Menu {
-                    ForEach(state.store.allPresets) { preset in
-                        Button(preset.name) { state.apply(preset) }
-                    }
-                    if !state.store.customPresets.isEmpty {
-                        Divider()
-                        Menu("Delete Preset") {
-                            ForEach(state.store.customPresets) { preset in
-                                Button(preset.name, role: .destructive) { state.store.delete(preset) }
-                            }
-                        }
-                    }
+                    PresetMenuItems(store: state.store)
                 } label: {
                     HStack(spacing: 4) {
                         Text(state.preset.name)
